@@ -20,9 +20,53 @@ const czekaj = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 let etap = 'LOGOWANIE';
 let petlaLogowania = null;
 let petlaHome = null;
+let czyJe = false; // Blokada, żeby bot nie próbował jeść kilka razy naraz
+
+// Lista popularnego jedzenia w Minecraftcie (możesz dopisać inne nazwy po angielsku)
+const listaJedzenia = [
+  'cooked_beef', 'cooked_porkchop', 'cooked_chicken', 'cooked_mutton',
+  'cooked_salmon', 'cooked_cod', 'bread', 'baked_potato', 'apple',
+  'golden_apple', 'enchanted_golden_apple', 'carrot', 'pumpkin_pie',
+  'cooked_rabbit', 'dried_kelp', 'melon_slice', 'sweet_berries'
+];
+
+// Funkcja sprawdzająca głód i zjadająca jedzenie z ekwipunku
+async function sprawdzGlod() {
+  if (czyJe) return;
+
+  // W Minecraftcie pasek głodu ma max 20 punktów (10 udek). Przy 16 lub mniej bot zaczyna jeść.
+  if (bot.food <= 16) {
+    // Szuka pierwszego pasującego jedzenia w całym ekwipunku (pasek + plecak)
+    const jedzenie = bot.inventory.items().find(item => listaJedzenia.includes(item.name));
+
+    if (jedzenie) {
+      czyJe = true;
+      console.log(`Glodny (${bot.food}/20). Jem: ${jedzenie.name}...`);
+      try {
+        // Przenosi jedzenie na aktywny slot / rękę i zjada
+        await bot.equip(jedzenie, 'hand');
+        await bot.consume();
+        console.log(`Zjedzono! Aktualny glod: ${bot.food}/20`);
+      } catch (err) {
+        console.log('Nie udalo sie zjesc:', err.message);
+      } finally {
+        czyJe = false;
+      }
+    } else {
+      console.log('Bot jest glodny, ale brak jedzenia w ekwipunku!');
+    }
+  }
+}
 
 bot.once('spawn', () => {
   console.log('Bot polaczyl sie z serwerem. Rozpoczynam logowanie...');
+
+  // Co 2 sekundy sprawdza też poziom głodu (np. po regeneracji serc)
+  setInterval(() => {
+    if (etap === 'KOPANIE') {
+      sprawdzGlod();
+    }
+  }, 2000);
 
   petlaLogowania = setInterval(() => {
     if (etap === 'LOGOWANIE') {
@@ -56,8 +100,8 @@ bot.on('forcedMove', async () => {
     console.log('Koniec ruchu. Klikam prawy przycisk myszy...');
 
     bot.activateItem();
-  } 
-  
+  }
+
   // PO DRUGIEJ TELEPORTACJI (po kliknięciu bloku trawy)
   else if (etap === 'WYBOR_TRYBU') {
     etap = 'HOME';
@@ -84,19 +128,21 @@ bot.on('forcedMove', async () => {
 // Funkcja symulująca ciągłe trzymanie LPM na bloku przed botem
 async function trzymajLewyPrzycisk() {
   while (etap === 'KOPANIE') {
-    // Sprawdza blok dokładnie tam, gdzie patrzy bot (w zasięgu 4.5 kratki)
+    // Jeśli bot właśnie je, wstrzymuje kopanie na 200 ms, żeby nie przerwać jedzenia
+    if (czyJe) {
+      await czekaj(200);
+      continue;
+    }
+
     const blok = bot.blockAtCursor(4.5);
 
     if (blok && bot.canDigBlock(blok)) {
       try {
-        // Trzyma LPM tak długo, aż blok zostanie wykopany
         await bot.dig(blok, true);
       } catch (err) {
-        // Ignoruje drobne błędy (np. gdy blok zniknie w trakcie kopania)
         await czekaj(100);
       }
     } else {
-      // Jeśli przed botem jest powietrze (np. czeka aż odrośnie stone), macha ręką i sprawdza co 100 ms
       bot.swingArm('right');
       await czekaj(100);
     }
