@@ -1,0 +1,7 @@
+{
+  "name": "mc-afk-bot",
+  "version": "1.0.0",
+  "dependencies": {
+    "mineflayer": "^4.20.1"
+  }
+}
